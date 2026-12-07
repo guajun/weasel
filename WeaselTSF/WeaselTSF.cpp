@@ -1,6 +1,7 @@
 ﻿#include "stdafx.h"
 
 #include <WeaselIPCData.h>
+#include <KeyboardBypass.h>
 #include <thread>
 #include <shellapi.h>
 #include "WeaselTSF.h"
@@ -95,6 +96,12 @@ STDAPI WeaselTSF::Activate(ITfThreadMgr* pThreadMgr, TfClientId tfClientId) {
 }
 
 STDAPI WeaselTSF::Deactivate() {
+  if (_keyboardBypass) {
+    _pThreadMgr = nullptr;
+    _tfClientId = TF_CLIENTID_NULL;
+    _keyboardBypass = false;
+    return S_OK;
+  }
   m_client.EndSession();
 
   _InitTextEditSink(com_ptr<ITfDocumentMgr>());
@@ -127,6 +134,12 @@ STDAPI WeaselTSF::ActivateEx(ITfThreadMgr* pThreadMgr,
 
   _pThreadMgr = pThreadMgr;
   _tfClientId = tfClientId;
+
+  // An explicitly opted-in game gets a passive TIP: no key/event sinks, input
+  // contexts, server session, or language-bar callbacks are registered.
+  _keyboardBypass = weasel::CurrentProcessKeyboardBypassEnabled();
+  if (_keyboardBypass)
+    return S_OK;
 
   if (!_InitThreadMgrEventSink())
     goto ExitError;
@@ -169,6 +182,8 @@ ExitError:
 }
 
 STDMETHODIMP WeaselTSF::OnSetThreadFocus() {
+  if (_keyboardBypass)
+    return S_OK;
   std::wstring _ToggleImeOnOpenClose{};
   RegGetStringValue(HKEY_CURRENT_USER, L"Software\\Rime\\weasel",
                     L"ToggleImeOnOpenClose", _ToggleImeOnOpenClose);
@@ -183,6 +198,8 @@ STDMETHODIMP WeaselTSF::OnSetThreadFocus() {
   return S_OK;
 }
 STDMETHODIMP WeaselTSF::OnKillThreadFocus() {
+  if (_keyboardBypass)
+    return S_OK;
   _AbortComposition();
   return S_OK;
 }

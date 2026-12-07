@@ -118,6 +118,15 @@ jobs:
           .\TestStableProtocol.exe
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
 
+      - name: Test passive activation and actual keyboard callbacks
+        if: matrix.variant == 'msbuild'
+        shell: pwsh
+        run: |
+          cl /nologo /EHsc /MT /std:c++17 /utf-8 /DUNICODE /D_UNICODE /Iinclude test/TestKeyboardBypass.cpp user32.lib advapi32.lib ole32.lib uuid.lib /Fe:TestKeyboardBypass.exe
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          .\TestKeyboardBypass.exe "$pwd/output/weaselx64.dll"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
       - name: Compress Debug Symbols
         if: matrix.variant == 'msbuild'
         shell: pwsh
@@ -138,6 +147,7 @@ jobs:
             .\output\weaselx64.dll
             .\output\weasel.dll
             .\output\rime.dll
+            .\TestKeyboardBypass.exe
 
       # Release-only steps (run on tags or master)
       - name: Extract changelog
