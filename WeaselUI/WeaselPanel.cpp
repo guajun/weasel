@@ -1,4 +1,5 @@
 #include "WeaselPanel.h"
+#include <CandidateWindowVisibility.h>
 #include "FullScreenLayout.h"
 #include "HorizontalLayout.h"
 #include "VHorizontalLayout.h"
@@ -149,7 +150,11 @@ bool WeaselPanel::IsCountingDown() const {
 void WeaselPanel::ShowWindow(int nCmdShow) {
   if (IsLoaderLockHeld())
     return;
-  ::ShowWindow(m_hWnd, nCmdShow);
+  if (nCmdShow == SW_HIDE || nCmdShow == SW_SHOWNA) {
+    UpdateCandidateWindowVisibility(m_hWnd, nCmdShow != SW_HIDE);
+  } else {
+    ::ShowWindow(m_hWnd, nCmdShow);
+  }
   if (m_pD2D) {
     if (nCmdShow != SW_HIDE) {
       // ensure window resources exist when showing

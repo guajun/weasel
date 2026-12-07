@@ -209,7 +209,7 @@ void CCandidateList::UpdateUI(const Context& ctx, const Status& status) {
   /// if it is owned by active view window
   //_UpdateOwner();
   _ui->Update(ctx, status);
-  if (_uiStarted)
+  if (_lifecycle.active())
     _UpdateUIElement();
 
   if (status.composing)
@@ -284,9 +284,6 @@ HRESULT CCandidateList::_UpdateUIElement() {
 }
 
 void CCandidateList::StartUI() {
-  if (_uiStarted)
-    return;
-
   com_ptr<ITfThreadMgr> pThreadMgr = _tsf->_GetThreadMgr();
   if (!pThreadMgr) {
     return;
@@ -306,13 +303,26 @@ void CCandidateList::StartUI() {
                               bool* const next, bool* const scroll_next) {
       _tsf->HandleUICallback(sel, hov, next, scroll_next);
     });
-  if (FAILED(pUIElementMgr->BeginUIElement(this, &_pbShow, &uiid)))
+  if (!_lifecycle.Start())
     return;
-  _uiStarted = true;
+  // BeginUIElement may re-enter StartUI, or end composition before returning.
+  _pbShow = TRUE;
+  const auto result = _lifecycle.CompleteStart(
+      SUCCEEDED(pUIElementMgr->BeginUIElement(this, &_pbShow, &uiid)));
+  if (result == weasel::CandidateUiLifecycle::StartResult::Failed) {
+    uiid = TF_INVALID_UIELEMENTID;
+    return;
+  }
+  if (result == weasel::CandidateUiLifecycle::StartResult::Cancelled) {
+    EndUI();
+    return;
+  }
   // pUIElementMgr->UpdateUIElement(uiid);
   if (_pbShow) {
     _ui->style() = _style;
     _MakeUIWindow();
+    if (!_lifecycle.active())
+      return;
     if (!_ui_warmed_up && _ui->hwnd() != nullptr) {
       // Warm up render resources before first visible paint in TSF path.
       _ui->Refresh();
@@ -323,20 +333,19 @@ void CCandidateList::StartUI() {
 }
 
 void CCandidateList::EndUI() {
-  if (!_uiStarted)
+  if (!_lifecycle.End())
     return;
 
   com_ptr<ITfThreadMgr> pThreadMgr = _tsf->_GetThreadMgr();
   if (pThreadMgr) {
     com_ptr<ITfUIElementMgr> emgr;
     auto hr = pThreadMgr->QueryInterface(&emgr);
-    if (FAILED(hr))
-      return;
-    if (emgr != NULL)
+    if (SUCCEEDED(hr) && emgr != NULL)
       emgr->EndUIElement(uiid);
   }
-  _uiStarted = false;
+  uiid = TF_INVALID_UIELEMENTID;
   _DisposeUIWindow();
+  _lifecycle.CompleteEnd();
 }
 
 com_ptr<ITfContext> CCandidateList::GetContextDocument() {
