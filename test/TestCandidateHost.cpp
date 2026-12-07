@@ -1,4 +1,5 @@
 #include <windows.h>
+#include <d3d11.h>
 #include <WeaselUI.h>
 #include <atomic>
 #include <chrono>
@@ -16,6 +17,12 @@ static bool fullscreen = false;
 static std::atomic<bool> finished{false};
 static DWORD start_time = 0;
 static RECT fullscreen_bounds = {};
+static bool exclusive = false;
+static IDXGISwapChain* swap_chain = nullptr;
+static ID3D11Device* host_device = nullptr;
+static ID3D11DeviceContext* host_context = nullptr;
+static ID3D11RenderTargetView* host_target = nullptr;
+static int exclusive_samples = 0;
 
 static void Check(bool ok, const char* message) {
   if (!ok) {
@@ -27,7 +34,7 @@ static void Check(bool ok, const char* message) {
 static void Exercise() {
   // Change the host's display geometry and foreground owner independently of
   // candidate updates. No display resolution or installed IME is modified.
-  if (fullscreen && iteration % 30 == 0) {
+  if (fullscreen && !exclusive && iteration % 30 == 0) {
     const bool use_fullscreen = (iteration / 30) % 2 == 0;
     const RECT bounds =
         use_fullscreen
@@ -40,7 +47,7 @@ static void Exercise() {
                  bounds.right - bounds.left, bounds.bottom - bounds.top,
                  SWP_NOACTIVATE | SWP_NOZORDER | SWP_FRAMECHANGED);
   }
-  if (iteration % 25 == 0) {
+  if (!exclusive && iteration % 25 == 0) {
     SetForegroundWindow((iteration / 25) % 2 ? other : owner);
   }
   if (iteration % 20 == 0) {
@@ -48,6 +55,9 @@ static void Exercise() {
     Check(candidate->Create(owner), "Recreate failed");
   }
   const HWND foreground = GetForegroundWindow();
+  BOOL was_exclusive = FALSE;
+  if (swap_chain)
+    swap_chain->GetFullscreenState(&was_exclusive, nullptr);
   const HWND old_candidate = candidate->hwnd();
   Check(candidate->Create(owner), "Repeated Create failed");
   Check(candidate->hwnd() == old_candidate, "Repeated Create replaced HWND");
@@ -70,6 +80,18 @@ static void Exercise() {
   candidate->Hide();
   candidate->Hide();
   Check(GetForegroundWindow() == foreground, "Hide changed foreground");
+  if (swap_chain) {
+    BOOL now_exclusive = FALSE;
+    swap_chain->GetFullscreenState(&now_exclusive, nullptr);
+    if (was_exclusive) {
+      ++exclusive_samples;
+      Check(now_exclusive != FALSE, "Candidate interrupted DXGI fullscreen");
+    }
+    const float color[] = {0.08f, 0.12f, 0.18f, 1.0f};
+    host_context->ClearRenderTargetView(host_target, color);
+    const HRESULT present = swap_chain->Present(0, 0);
+    Check(SUCCEEDED(present), "Host Present failed");
+  }
 }
 
 static LRESULT CALLBACK HostProc(HWND window,
@@ -100,6 +122,8 @@ static LRESULT CALLBACK HostProc(HWND window,
 
 int main(int argc, char** argv) {
   fullscreen = argc > 1 && std::strcmp(argv[1], "--fullscreen") == 0;
+  exclusive = argc > 1 && std::strcmp(argv[1], "--exclusive") == 0;
+  fullscreen = fullscreen || exclusive;
   // Escape and a hard watchdog only affect this disposable test process.
   std::thread watchdog([] {
     for (int i = 0; i < 200 && !finished; ++i)
@@ -136,7 +160,45 @@ int main(int argc, char** argv) {
   if (!owner || !other)
     std::exit(2);
   ShowWindow(owner, SW_SHOW);
-  ShowWindow(other, SW_SHOWNA);
+  if (!exclusive)
+    ShowWindow(other, SW_SHOWNA);
+  if (exclusive) {
+    SetForegroundWindow(owner);
+    DXGI_SWAP_CHAIN_DESC description = {};
+    description.BufferDesc.Width = bounds.right - bounds.left;
+    description.BufferDesc.Height = bounds.bottom - bounds.top;
+    description.BufferDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+    description.SampleDesc.Count = 1;
+    description.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
+    description.BufferCount = 2;
+    description.OutputWindow = owner;
+    description.Windowed = TRUE;
+    description.SwapEffect = DXGI_SWAP_EFFECT_DISCARD;
+    HRESULT hr = D3D11CreateDeviceAndSwapChain(
+        nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, 0, nullptr, 0,
+        D3D11_SDK_VERSION, &description, &swap_chain, &host_device, nullptr,
+        &host_context);
+    if (FAILED(hr)) {
+      std::fprintf(stderr, "DXGI host creation failed: 0x%08lx\n", hr);
+      std::exit(3);
+    }
+    ID3D11Texture2D* buffer = nullptr;
+    hr = swap_chain->GetBuffer(0, IID_PPV_ARGS(&buffer));
+    if (SUCCEEDED(hr)) {
+      hr = host_device->CreateRenderTargetView(buffer, nullptr, &host_target);
+      buffer->Release();
+    }
+    if (FAILED(hr))
+      std::exit(3);
+    hr = swap_chain->SetFullscreenState(TRUE, nullptr);
+    if (FAILED(hr)) {
+      std::fprintf(stderr, "Exclusive fullscreen unavailable: 0x%08lx\n", hr);
+      std::exit(3);
+    }
+    const float color[] = {0.08f, 0.12f, 0.18f, 1.0f};
+    host_context->ClearRenderTargetView(host_target, color);
+    swap_chain->Present(0, 0);
+  }
   {
     weasel::UI ui;
     candidate = &ui;
@@ -160,14 +222,25 @@ int main(int argc, char** argv) {
     ui.Destroy(true);
     candidate = nullptr;
   }
+  if (swap_chain) {
+    swap_chain->SetFullscreenState(FALSE, nullptr);
+    host_target->Release();
+    swap_chain->Release();
+    host_context->Release();
+    host_device->Release();
+  }
   DestroyWindow(other);
   DestroyWindow(owner);
   if (IsWindow(original_foreground))
     SetForegroundWindow(original_foreground);
   finished = true;
   watchdog.join();
-  std::printf("mode=%s iterations=%d failures=%d\n",
-              fullscreen ? "borderless-fullscreen" : "windowed", iteration,
-              failures);
+  std::printf("mode=%s iterations=%d exclusive_samples=%d failures=%d\n",
+              exclusive    ? "dxgi-exclusive"
+              : fullscreen ? "borderless-fullscreen"
+                           : "windowed",
+              iteration, exclusive_samples, failures);
+  if (exclusive && exclusive_samples == 0)
+    return 3;
   return failures ? 1 : 0;
 }
