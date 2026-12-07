@@ -106,6 +106,18 @@ jobs:
           git diff --exit-code 0.17.4 -- include/WeaselIPCData.h
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
 
+      - name: Exercise original and patched IPC archives in both directions
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force protocol-test | Out-Null
+          $legacy = (git show 0.17.4:include/WeaselIPCData.h) -join "`n"
+          $legacy = $legacy.Replace('namespace weasel {', 'namespace weasel_legacy {').Replace('weasel::', 'weasel_legacy::')
+          [IO.File]::WriteAllText("$pwd/protocol-test/LegacyWeaselIPCData.h", $legacy, [Text.UTF8Encoding]::new($false))
+          cl /nologo /EHsc /MT /std:c++17 /utf-8 /Iinclude /Iprotocol-test "/I$env:BOOST_ROOT" test/TestStableProtocol.cpp /Fe:TestStableProtocol.exe /link "/LIBPATH:$env:BOOST_ROOT/stage/lib"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          .\TestStableProtocol.exe
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
       - name: Compress Debug Symbols
         if: matrix.variant == 'msbuild'
         shell: pwsh
