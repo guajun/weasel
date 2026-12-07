@@ -41,11 +41,13 @@ static void Exercise() {
             ? fullscreen_bounds
             : RECT{fullscreen_bounds.left + 30, fullscreen_bounds.top + 30,
                    fullscreen_bounds.left + 630, fullscreen_bounds.top + 430};
-    SetWindowLongPtr(owner, GWL_STYLE,
-                     use_fullscreen ? WS_POPUP : WS_OVERLAPPEDWINDOW);
-    SetWindowPos(owner, nullptr, bounds.left, bounds.top,
-                 bounds.right - bounds.left, bounds.bottom - bounds.top,
-                 SWP_NOACTIVATE | SWP_NOZORDER | SWP_FRAMECHANGED);
+    SetWindowLongPtr(
+        owner, GWL_STYLE,
+        (use_fullscreen ? WS_POPUP : WS_OVERLAPPEDWINDOW) | WS_VISIBLE);
+    SetWindowPos(
+        owner, nullptr, bounds.left, bounds.top, bounds.right - bounds.left,
+        bounds.bottom - bounds.top,
+        SWP_NOACTIVATE | SWP_NOZORDER | SWP_FRAMECHANGED | SWP_SHOWWINDOW);
   }
   if (!exclusive && iteration % 25 == 0) {
     SetForegroundWindow((iteration / 25) % 2 ? other : owner);
