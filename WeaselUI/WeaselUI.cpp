@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include <WeaselUI.h>
 #include "WeaselPanel.h"
+#include <CandidateWindowVisibility.h>
 
 using namespace weasel;
 
@@ -39,7 +40,7 @@ UINT_PTR UIImpl::timer = 0;
 void UIImpl::Show() {
   if (!panel.IsWindow())
     return;
-  panel.ShowWindow(SW_SHOWNA);
+  UpdateCandidateWindowVisibility(panel.m_hWnd, true);
   shown = true;
   if (timer) {
     KillTimer(panel.m_hWnd, AUTOHIDE_TIMER);
@@ -50,7 +51,7 @@ void UIImpl::Show() {
 void UIImpl::Hide() {
   if (!panel.IsWindow())
     return;
-  panel.ShowWindow(SW_HIDE);
+  UpdateCandidateWindowVisibility(panel.m_hWnd, false);
   shown = false;
   if (timer) {
     KillTimer(panel.m_hWnd, AUTOHIDE_TIMER);
@@ -62,7 +63,7 @@ void UIImpl::ShowWithTimeout(size_t millisec) {
   if (!panel.IsWindow())
     return;
   DLOG(INFO) << "ShowWithTimeout: " << millisec;
-  panel.ShowWindow(SW_SHOWNA);
+  UpdateCandidateWindowVisibility(panel.m_hWnd, true);
   shown = true;
   SetTimer(panel.m_hWnd, AUTOHIDE_TIMER, static_cast<UINT>(millisec),
            &UIImpl::OnTimer);
@@ -84,22 +85,22 @@ VOID CALLBACK UIImpl::OnTimer(_In_ HWND hwnd,
 
 bool UI::Create(HWND parent) {
   if (pimpl_) {
-    pimpl_->panel.Create(
-        parent, 0, 0, WS_POPUP,
-        WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT,
-        0U, 0);
-    return true;
+    if (pimpl_->panel.IsWindow())
+      return true;
+    return pimpl_->panel.Create(parent, 0, 0, WS_POPUP,
+                                WS_EX_TOOLWINDOW | WS_EX_TOPMOST |
+                                    WS_EX_NOACTIVATE | WS_EX_TRANSPARENT,
+                                0U, 0) != nullptr;
   }
 
   pimpl_ = new UIImpl(*this);
   if (!pimpl_)
     return false;
 
-  pimpl_->panel.Create(
-      parent, 0, 0, WS_POPUP,
-      WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT,
-      0U, 0);
-  return true;
+  return pimpl_->panel.Create(parent, 0, 0, WS_POPUP,
+                              WS_EX_TOOLWINDOW | WS_EX_TOPMOST |
+                                  WS_EX_NOACTIVATE | WS_EX_TRANSPARENT,
+                              0U, 0) != nullptr;
 }
 
 void UI::Destroy(bool full) {

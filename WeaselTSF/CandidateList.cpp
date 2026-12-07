@@ -209,7 +209,7 @@ void CCandidateList::UpdateUI(const Context& ctx, const Status& status) {
   /// if it is owned by active view window
   //_UpdateOwner();
   _ui->Update(ctx, status);
-  if (_pbShow == FALSE)
+  if (_lifecycle.active() && _pbShow == FALSE)
     _UpdateUIElement();
 
   if (status.composing)
@@ -303,7 +303,19 @@ void CCandidateList::StartUI() {
                               bool* const next, bool* const scroll_next) {
       _tsf->HandleUICallback(sel, hov, next, scroll_next);
     });
-  pUIElementMgr->BeginUIElement(this, &_pbShow, &uiid);
+  if (!_lifecycle.Start())
+    return;
+  _pbShow = TRUE;
+  const auto result = _lifecycle.CompleteStart(
+      SUCCEEDED(pUIElementMgr->BeginUIElement(this, &_pbShow, &uiid)));
+  if (result == weasel::CandidateUiLifecycle::StartResult::Failed) {
+    uiid = TF_INVALID_UIELEMENTID;
+    return;
+  }
+  if (result == weasel::CandidateUiLifecycle::StartResult::Cancelled) {
+    EndUI();
+    return;
+  }
   // pUIElementMgr->UpdateUIElement(uiid);
   if (_pbShow) {
     _ui->style() = _style;
@@ -312,16 +324,18 @@ void CCandidateList::StartUI() {
 }
 
 void CCandidateList::EndUI() {
+  if (!_lifecycle.End())
+    return;
   com_ptr<ITfThreadMgr> pThreadMgr = _tsf->_GetThreadMgr();
   if (pThreadMgr) {
     com_ptr<ITfUIElementMgr> emgr;
     auto hr = pThreadMgr->QueryInterface(&emgr);
-    if (FAILED(hr))
-      return;
-    if (emgr != NULL)
+    if (SUCCEEDED(hr) && emgr != NULL)
       emgr->EndUIElement(uiid);
   }
+  uiid = TF_INVALID_UIELEMENTID;
   _DisposeUIWindow();
+  _lifecycle.CompleteEnd();
 }
 
 com_ptr<ITfContext> CCandidateList::GetContextDocument() {
