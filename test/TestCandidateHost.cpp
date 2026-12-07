@@ -15,6 +15,7 @@ static int failures = 0;
 static bool fullscreen = false;
 static std::atomic<bool> finished{false};
 static DWORD start_time = 0;
+static RECT fullscreen_bounds = {};
 
 static void Check(bool ok, const char* message) {
   if (!ok) {
@@ -26,6 +27,19 @@ static void Check(bool ok, const char* message) {
 static void Exercise() {
   // Change the host's display geometry and foreground owner independently of
   // candidate updates. No display resolution or installed IME is modified.
+  if (fullscreen && iteration % 30 == 0) {
+    const bool use_fullscreen = (iteration / 30) % 2 == 0;
+    const RECT bounds =
+        use_fullscreen
+            ? fullscreen_bounds
+            : RECT{fullscreen_bounds.left + 30, fullscreen_bounds.top + 30,
+                   fullscreen_bounds.left + 630, fullscreen_bounds.top + 430};
+    SetWindowLongPtr(owner, GWL_STYLE,
+                     use_fullscreen ? WS_POPUP : WS_OVERLAPPEDWINDOW);
+    SetWindowPos(owner, nullptr, bounds.left, bounds.top,
+                 bounds.right - bounds.left, bounds.bottom - bounds.top,
+                 SWP_NOACTIVATE | SWP_NOZORDER | SWP_FRAMECHANGED);
+  }
   if (iteration % 25 == 0) {
     SetForegroundWindow((iteration / 25) % 2 ? other : owner);
   }
@@ -109,6 +123,7 @@ int main(int argc, char** argv) {
         MonitorFromWindow(original_foreground, MONITOR_DEFAULTTOPRIMARY),
         &monitor);
     bounds = monitor.rcMonitor;
+    fullscreen_bounds = bounds;
   }
   owner = CreateWindow(
       wc.lpszClassName, L"Weasel candidate stress test - Esc exits",

@@ -11,8 +11,17 @@ permissions:
 jobs:
   component:
     runs-on: windows-2022
+    strategy:
+      matrix:
+        revision: [baseline, patched]
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Restore upstream UI implementation for comparison
+        if: matrix.revision == 'baseline'
+        shell: pwsh
+        run: git restore --source=78ca35b -- WeaselUI/WeaselUI.cpp WeaselUI/WeaselPanel.cpp
       - uses: ilammy/msvc-dev-cmd@v1
         with:
           arch: x64
@@ -43,7 +52,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: candidate-host-x64
+          name: candidate-host-x64-${{ matrix.revision }}
           path: |
             TestCandidateHost.exe
             msbuild/Release/x64/WeaselUI.lib

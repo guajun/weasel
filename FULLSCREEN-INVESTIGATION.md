@@ -32,6 +32,14 @@ test and a real Win32 popup visibility test. The Win32 test checks that repeated
 updates do not issue additional show/hide operations or change foreground HWND.
 The upstream CI builds the full application separately.
 
+`test/TestCandidateHost.cpp` links the actual WeaselUI static library. It tests
+recreation, repeated visibility, alternating foreground owners and changing caret
+positions. `--fullscreen` additionally alternates monitor-sized borderless and
+windowed host geometry. Escape exits; a worker watchdog terminates only this test
+process after 20 seconds. It does not switch display resolution or install an IME.
+The component workflow builds both upstream-baseline and patched UI libraries
+with the same host, allowing a comparison without replacing desktop input.
+
 These checks do not reproduce exclusive fullscreen or a game hang. Before any
 game test, preserve the installed version and Rime user data. Initial tests should
 use a desktop owner window and a disposable test installation. A game comparison
