@@ -78,6 +78,9 @@ static void Exercise() {
   candidate->UpdateInputPosition(caret);
   for (int i = 0; i < 20; ++i)
     candidate->Show();
+  // Force a paint before hiding: otherwise a rapid show/hide loop can finish
+  // without exercising the DirectWrite/DirectComposition rendering path.
+  UpdateWindow(candidate->hwnd());
   Check(GetForegroundWindow() == foreground, "Candidate changed foreground");
   candidate->Hide();
   candidate->Hide();
