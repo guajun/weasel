@@ -1,5 +1,6 @@
 #pragma once
 #include <WeaselUI.h>
+#include <CandidateUiLifecycle.h>
 #include "ctffunc.h"
 
 class WeaselTSF;
@@ -80,12 +81,12 @@ class CCandidateList : public ITfIntegratableCandidateListUIElement,
   std::unique_ptr<weasel::UI> _ui;
   DWORD _cRef;
   com_ptr<WeaselTSF> _tsf;
-  DWORD uiid;
+  DWORD uiid = TF_INVALID_UIELEMENTID;
   TfIntegratableCandidateListSelectionStyle _selectionStyle =
       STYLE_ACTIVE_SELECTION;
 
   BOOL _pbShow;
-  bool _uiStarted = false;
+  weasel::CandidateUiLifecycle _lifecycle;
   weasel::UIStyle _style;
   bool _ui_warmed_up = false;
 

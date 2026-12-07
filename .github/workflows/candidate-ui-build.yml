@@ -1,0 +1,60 @@
+name: Candidate UI component build
+
+on:
+  push:
+    branches: ['fix/candidate-ui-reentrancy']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  component:
+    runs-on: windows-2022
+    strategy:
+      matrix:
+        revision: [baseline, patched]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Restore upstream UI implementation for comparison
+        if: matrix.revision == 'baseline'
+        shell: pwsh
+        run: git restore --source=78ca35b -- WeaselUI/WeaselUI.cpp WeaselUI/WeaselPanel.cpp
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Get Boost headers
+        shell: pwsh
+        run: |
+          Invoke-WebRequest https://archives.boost.io/release/1.84.0/source/boost_1_84_0.7z -OutFile boost.7z
+          7z x boost.7z -odeps | Out-Null
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Build actual candidate UI library and stress host
+        shell: pwsh
+        run: |
+          $boost = "$pwd\deps\boost_1_84_0"
+          @"
+          <Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+            <PropertyGroup><BOOST_ROOT>$boost</BOOST_ROOT><PLATFORM_TOOLSET>v143</PLATFORM_TOOLSET></PropertyGroup>
+          </Project>
+          "@ | Set-Content weasel.props
+          msbuild WeaselUI/WeaselUI.vcxproj /m /p:Configuration=Release /p:Platform=x64 "/p:SolutionDir=$pwd\"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cl /nologo /c /EHsc /std:c++17 /utf-8 /DUNICODE /D_UNICODE /Iinclude "/I$boost" WeaselTSF/CandidateList.cpp /Fo:CandidateList-check.obj
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cl /nologo /EHsc /MT /std:c++17 /utf-8 /DUNICODE /D_UNICODE /Iinclude "/I$boost" test/TestCandidateHost.cpp msbuild/Release/x64/WeaselUI.lib user32.lib gdi32.lib advapi32.lib ole32.lib shell32.lib imm32.lib usp10.lib d2d1.lib dwrite.lib d3d11.lib dxgi.lib dcomp.lib shcore.lib /Fe:TestCandidateHost.exe
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Run windowed host with real candidate renderer
+        shell: pwsh
+        run: |
+          .\TestCandidateHost.exe
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: candidate-host-x64-${{ matrix.revision }}
+          path: |
+            TestCandidateHost.exe
+            msbuild/Release/x64/WeaselUI.lib

@@ -1,0 +1,33 @@
+name: Candidate UI regression
+
+on:
+  push:
+    branches: ['fix/candidate-ui-reentrancy']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  regression:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Compile lifecycle and Win32 visibility tests
+        shell: cmd
+        run: |
+          cl /nologo /W4 /WX /EHsc /std:c++17 /Iinclude test\TestCandidateLifecycle.cpp /Fe:TestCandidateLifecycle.exe
+          if errorlevel 1 exit /b 1
+          cl /nologo /W4 /WX /EHsc /std:c++17 /DUNICODE /D_UNICODE /Iinclude test\TestCandidateVisibility.cpp user32.lib /Fe:TestCandidateVisibility.exe
+          if errorlevel 1 exit /b 1
+      - name: Run regression tests
+        shell: cmd
+        run: |
+          TestCandidateLifecycle.exe
+          if errorlevel 1 exit /b 1
+          TestCandidateVisibility.exe
+          if errorlevel 1 exit /b 1

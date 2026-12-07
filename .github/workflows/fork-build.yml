@@ -1,0 +1,159 @@
+name: Fork full build
+
+on:
+  push:
+    branches:
+      - 'fix/candidate-ui-reentrancy'
+    paths:
+      - 'WeaselUI/**'
+      - 'WeaselTSF/**'
+      - 'include/**'
+      - '.github/workflows/fork-build.yml'
+    tags:
+      - '[0-9]+.*'
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: fork-full-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 45
+    env:
+      boost_version: 1.84.0
+      BOOST_ROOT: ${{ github.workspace }}\deps\boost_1_84_0
+      SDKVER: 10.0.19041.0
+    strategy:
+      matrix:
+        variant: [msbuild]
+    steps:
+      - name: Checkout last commit
+        uses: actions/checkout@v4
+        with:
+          submodules: true
+          fetch-depth: 0
+
+      - name: Fetch all tags
+        run: git fetch --tags
+
+      - name: Configure build environment
+        shell: bash
+        run: |
+          cp env.vs2022.bat env.bat
+          echo git_ref_name="$(git describe --always)" >> $GITHUB_ENV
+
+      - name: Cache Boost
+        id: cache-boost
+        uses: actions/cache@v4
+        with:
+          path: |
+            ${{ env.BOOST_ROOT }}
+          key: ${{ runner.os }}-boost-${{ env.boost_version }}
+
+      - name: Install Boost
+        if: steps.cache-boost.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          ./install_boost.bat
+          ./build.bat boost
+
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          sdk: ${{ env.SDKVER }}
+
+      - name: Use upstream-committed WinSparkle binaries
+        shell: pwsh
+        run: |
+          foreach ($file in @('output/WinSparkle.dll', 'output/Win32/WinSparkle.dll', 'lib/WinSparkle.lib', 'lib64/WinSparkle.lib')) {
+            if (!(Test-Path $file)) { throw "Missing upstream dependency: $file" }
+          }
+
+      - name: Get Rime files
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          .\get-rime.ps1 -use dev
+
+      - name: Build data
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          .\build.bat data
+
+      - name: Setup xmake
+        if: matrix.variant == 'xmake'
+        uses: xmake-io/github-action-setup-xmake@v1
+
+      - name: Build Weasel
+        shell: pwsh
+        id: build_weasel
+        env:
+          RELEASE_BUILD: ${{ (github.repository == 'rime/weasel' && startsWith(github.ref, 'refs/tags/')) && '1' || '' }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ('${{ matrix.variant }}' -eq 'msbuild') {
+            .\build.bat installer
+          } else {
+            .\xbuild.bat arm64 installer
+          }
+
+      - name: Test language profile helper
+        if: matrix.variant == 'msbuild'
+        shell: powershell
+        run: .\test\TestWeaselLanguageProfile.ps1
+
+      - name: Test upgrade language settings
+        if: matrix.variant == 'msbuild'
+        shell: powershell
+        timeout-minutes: 5
+        run: |
+          $installer = Get-Item .\output\archives\weasel*-installer.exe
+          .\test\TestWeaselUpgrade.ps1 -Installer $installer.FullName
+
+      - name: Compress Debug Symbols
+        if: matrix.variant == 'msbuild'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          output\7z.exe a -t7z "./output/archives/debug_symbols.7z" "output/*.pdb" -r
+
+      - name: Upload artifacts
+        if: matrix.variant == 'msbuild'
+        uses: actions/upload-artifact@v4
+        with:
+          name: weasel-artifact-${{ env.git_ref_name }}
+          if-no-files-found: error
+          path: |
+            .\output\archives\weasel*.exe
+            .\output\archives\debug_symbols.7z
+
+      # Release-only steps (run on tags or master)
+      - name: Extract changelog
+        if: ${{ github.repository == 'rime/weasel' && startsWith(github.ref, 'refs/tags/') && matrix.variant == 'msbuild' }}
+        shell: pwsh
+        run: .\extract_changelog.ps1
+
+      - name: Create Nightly release
+        if: ${{ github.repository == 'rime/weasel' && github.ref == 'refs/heads/master' && matrix.variant == 'msbuild' }}
+        uses: 'marvinpinto/action-automatic-releases@latest'
+        with:
+          repo_token: ${{ secrets.GITHUB_TOKEN }}
+          automatic_release_tag: latest
+          prerelease: true
+          title: "Nightly Build"
+          files: |
+            ./output/archives/weasel*.exe
+            ./output/archives/debug_symbols.7z
+
+      - name: Release (stable)
+        if: ${{ github.repository == 'rime/weasel' && startsWith(github.ref, 'refs/tags/') && matrix.variant == 'msbuild' }}
+        uses: softprops/action-gh-release@v2
+        with:
+          draft: true
+          files: |
+            ./output/archives/weasel*.exe
+            ./output/archives/debug_symbols.7z
+          body_path: ${{ github.workspace }}/RELEASE_CHANGELOG.md
