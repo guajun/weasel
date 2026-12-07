@@ -106,7 +106,8 @@ void UI::Destroy(bool full) {
 bool UI::Create(HWND parent, bool preview_mode) {
   if (pimpl_) {
     // Creating an already live candidate window is not a successful creation.
-    // Reuse it and preserve its current mode while COM/Win32 callbacks re-enter.
+    // Reuse it and preserve its current mode while COM/Win32 callbacks
+    // re-enter.
     if (pimpl_->panel.IsWindow())
       return true;
     pimpl_->panel.SetPreviewMode(preview_mode);

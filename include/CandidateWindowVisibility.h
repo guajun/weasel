@@ -8,7 +8,8 @@ namespace weasel {
 inline bool UpdateCandidateWindowVisibility(HWND window, bool show) {
   if (!::IsWindow(window))
     return false;
-  const bool visible = (::GetWindowLongPtr(window, GWL_STYLE) & WS_VISIBLE) != 0;
+  const bool visible =
+      (::GetWindowLongPtr(window, GWL_STYLE) & WS_VISIBLE) != 0;
   if (visible == show)
     return false;
   ::ShowWindow(window, show ? SW_SHOWNA : SW_HIDE);

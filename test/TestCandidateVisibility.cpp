@@ -5,9 +5,9 @@
 static int show_events = 0;
 
 static LRESULT CALLBACK TestWindowProc(HWND window,
-                                      UINT message,
-                                      WPARAM wparam,
-                                      LPARAM lparam) {
+                                       UINT message,
+                                       WPARAM wparam,
+                                       LPARAM lparam) {
   if (message == WM_SHOWWINDOW)
     ++show_events;
   return DefWindowProc(window, message, wparam, lparam);
@@ -27,8 +27,8 @@ int main() {
   wc.hInstance = instance;
   wc.lpszClassName = L"WeaselCandidateVisibilityTest";
   Check(RegisterClass(&wc) != 0, "Cannot register test window class");
-  HWND owner = CreateWindow(wc.lpszClassName, L"Host", WS_OVERLAPPEDWINDOW,
-                            0, 0, 300, 200, nullptr, nullptr, instance, nullptr);
+  HWND owner = CreateWindow(wc.lpszClassName, L"Host", WS_OVERLAPPEDWINDOW, 0,
+                            0, 300, 200, nullptr, nullptr, instance, nullptr);
   Check(owner != nullptr, "Cannot create host window");
   ShowWindow(owner, SW_SHOW);
   // CI may not grant foreground activation. Compare the actual foreground
